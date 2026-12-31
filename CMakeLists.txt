@@ -1,0 +1,129 @@
+cmake_minimum_required(VERSION 3.24)
+project(v0blox VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+option(V0_BUILD_TESTS "Build the v0blox backend test suite" ON)
+
+find_package(Threads REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+set(V0_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+set(V0_THIRD_PARTY ${V0_ROOT}/third_party)
+
+# ---------------------------------------------------------------------------
+# Vendored dependencies (pinned, see third_party/THIRD_PARTY.md)
+# ---------------------------------------------------------------------------
+
+# SQLite (embedded SQL engine, used for local/dev persistence)
+add_library(v0_sqlite3 STATIC ${V0_THIRD_PARTY}/sqlite3/sqlite3.c)
+target_include_directories(v0_sqlite3 PUBLIC ${V0_THIRD_PARTY}/sqlite3)
+target_compile_definitions(v0_sqlite3 PRIVATE
+  SQLITE_THREADSAFE=1
+  SQLITE_DQS=0
+  SQLITE_DEFAULT_FOREIGN_KEYS=1
+  SQLITE_OMIT_LOAD_EXTENSION=1
+)
+target_compile_options(v0_sqlite3 PRIVATE -w)
+target_link_libraries(v0_sqlite3 PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m)
+
+# Argon2 (password hashing, reference implementation)
+add_library(v0_argon2 STATIC
+  ${V0_THIRD_PARTY}/argon2/src/argon2.c
+  ${V0_THIRD_PARTY}/argon2/src/core.c
+  ${V0_THIRD_PARTY}/argon2/src/encoding.c
+  ${V0_THIRD_PARTY}/argon2/src/ref.c
+  ${V0_THIRD_PARTY}/argon2/src/thread.c
+  ${V0_THIRD_PARTY}/argon2/src/blake2/blake2b.c
+)
+target_include_directories(v0_argon2 PUBLIC ${V0_THIRD_PARTY}/argon2/include PRIVATE ${V0_THIRD_PARTY}/argon2/src)
+target_compile_options(v0_argon2 PRIVATE -w)
+target_link_libraries(v0_argon2 PUBLIC Threads::Threads)
+
+# ---------------------------------------------------------------------------
+# Database migrations are SQL files embedded into the binary at build time.
+# ---------------------------------------------------------------------------
+set(V0_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(MAKE_DIRECTORY ${V0_GENERATED_DIR})
+file(GLOB V0_MIGRATION_FILES CONFIGURE_DEPENDS ${V0_ROOT}/db/migrations/*.sql)
+set(V0_MIGRATIONS_CPP ${V0_GENERATED_DIR}/migrations_embedded.cpp)
+add_custom_command(
+  OUTPUT ${V0_MIGRATIONS_CPP}
+  COMMAND ${Python3_EXECUTABLE} ${V0_ROOT}/scripts/embed_migrations.py
+          ${V0_ROOT}/db/migrations ${V0_MIGRATIONS_CPP}
+  DEPENDS ${V0_MIGRATION_FILES} ${V0_ROOT}/scripts/embed_migrations.py
+  COMMENT "Embedding SQL migrations"
+  VERBATIM
+)
+
+# ---------------------------------------------------------------------------
+# Core library: all backend modules (everything except the process entry point)
+# ---------------------------------------------------------------------------
+set(V0_CORE_SOURCES
+  backend/src/core/config.cpp
+  backend/src/core/logger.cpp
+  backend/src/core/util.cpp
+  backend/src/core/validation.cpp
+  backend/src/core/rate_limiter.cpp
+  backend/src/core/thread_pool.cpp
+  backend/src/db/database.cpp
+  backend/src/db/migrations.cpp
+  backend/src/auth/password.cpp
+  backend/src/auth/session_repository.cpp
+  backend/src/users/user_repository.cpp
+  backend/src/users/user_service.cpp
+  backend/src/auth/auth_service.cpp
+  backend/src/audit/audit_log.cpp
+  backend/src/http/http_request.cpp
+  backend/src/http/http_response.cpp
+  backend/src/http/router.cpp
+  backend/src/http/http_server.cpp
+  backend/src/app/static_files.cpp
+  backend/src/app/app.cpp
+)
+
+add_library(v0blox_core STATIC ${V0_CORE_SOURCES} ${V0_MIGRATIONS_CPP})
+target_include_directories(v0blox_core
+  PUBLIC ${V0_ROOT}/backend/include ${V0_THIRD_PARTY} ${V0_THIRD_PARTY}/asio/include
+  PRIVATE ${V0_GENERATED_DIR} ${V0_THIRD_PARTY}/argon2/src
+)
+target_compile_definitions(v0blox_core PUBLIC
+  ASIO_STANDALONE
+  ASIO_NO_DEPRECATED
+  V0_VERSION="${PROJECT_VERSION}"
+)
+target_compile_options(v0blox_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+target_link_libraries(v0blox_core PUBLIC v0_sqlite3 v0_argon2 Threads::Threads)
+
+# ---------------------------------------------------------------------------
+# Server executable
+# ---------------------------------------------------------------------------
+add_executable(v0blox_server backend/src/main.cpp)
+target_link_libraries(v0blox_server PRIVATE v0blox_core)
+target_compile_options(v0blox_server PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(V0_BUILD_TESTS)
+  enable_testing()
+  add_executable(v0blox_tests
+    backend/tests/test_main.cpp
+    backend/tests/test_core.cpp
+    backend/tests/test_password.cpp
+    backend/tests/test_database.cpp
+    backend/tests/test_auth_service.cpp
+    backend/tests/test_http_server.cpp
+  )
+  target_include_directories(v0blox_tests PRIVATE ${V0_ROOT}/backend/tests)
+  target_link_libraries(v0blox_tests PRIVATE v0blox_core)
+  target_compile_options(v0blox_tests PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+  add_test(NAME v0blox_tests COMMAND v0blox_tests)
+endif()

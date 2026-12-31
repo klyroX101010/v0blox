@@ -1,0 +1,19 @@
+# Build output
+/build/
+/web/dist/
+
+# Dependencies
+/web/node_modules/
+
+# Local data and secrets
+/data/
+*.db
+*.db-shm
+*.db-wal
+.env
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
