@@ -1,5 +1,6 @@
 #include "v0blox/db/database.hpp"
 
+#include <filesystem>
 #include <stdexcept>
 
 namespace v0blox::db {
@@ -66,6 +67,12 @@ std::string Row::text(int column) const {
 }
 
 Database::Database(const std::string& path) : path_(path) {
+  if (path != ":memory:") {
+    // Make sure the directory for the database file exists (e.g. "data/v0blox.db").
+    std::error_code dirEc;
+    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, dirEc);
+  }
   int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
   if (sqlite3_open_v2(path.c_str(), &db_, flags, nullptr) != SQLITE_OK) {
     std::string message = db_ != nullptr ? sqlite3_errmsg(db_) : "unknown error";

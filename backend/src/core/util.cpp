@@ -1,7 +1,13 @@
 #include "v0blox/core/util.hpp"
 
 #include <blake2/blake2.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#else
 #include <sys/random.h>
+#endif
 
 #include <array>
 #include <cctype>
@@ -136,6 +142,12 @@ std::optional<std::string> base64UrlDecode(std::string_view input) {
 }
 
 void fillRandom(std::uint8_t* out, std::size_t length) {
+#ifdef _WIN32
+  // BCryptGenRandom fills the whole buffer in one call (length is well below ULONG_MAX).
+  if (length == 0) return;
+  const NTSTATUS status = BCryptGenRandom(nullptr, out, static_cast<ULONG>(length), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+  if (status < 0) throw std::runtime_error("BCryptGenRandom failed");
+#else
   std::size_t filled = 0;
   while (filled < length) {
     ssize_t n = ::getrandom(out + filled, length - filled, 0);
@@ -145,6 +157,7 @@ void fillRandom(std::uint8_t* out, std::size_t length) {
     }
     filled += static_cast<std::size_t>(n);
   }
+#endif
 }
 
 std::string randomToken(std::size_t numBytes) {
@@ -182,10 +195,21 @@ std::int64_t nowUnixSeconds() {
   return static_cast<std::int64_t>(std::time(nullptr));
 }
 
+namespace {
+// Convert a UTC time_t to broken-down time (portable POSIX / Windows).
+void utcTime(std::time_t t, std::tm& tm) {
+#ifdef _WIN32
+  gmtime_s(&tm, &t);
+#else
+  gmtime_r(&t, &tm);
+#endif
+}
+}  // namespace
+
 std::string formatIso8601(std::int64_t unixSeconds) {
   std::time_t t = static_cast<std::time_t>(unixSeconds);
   std::tm tm{};
-  gmtime_r(&t, &tm);
+  utcTime(t, tm);
   char buf[64];
   std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                 tm.tm_hour, tm.tm_min, tm.tm_sec);
@@ -213,7 +237,11 @@ std::int64_t parseIso8601(std::string_view iso) {
   tm.tm_hour = num(11, 2);
   tm.tm_min = num(14, 2);
   tm.tm_sec = num(17, 2);
+#ifdef _WIN32
+  return static_cast<std::int64_t>(_mkgmtime(&tm));
+#else
   return static_cast<std::int64_t>(timegm(&tm));
+#endif
 }
 
 std::optional<std::int64_t> parseInt64(std::string_view value) {

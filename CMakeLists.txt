@@ -18,6 +18,15 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(V0_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(V0_THIRD_PARTY ${V0_ROOT}/third_party)
 
+# MinGW builds (native on Windows or cross-compiled from Linux) link the C/C++
+# runtime statically so the .exe files run without extra DLLs.
+if(MINGW)
+  add_link_options(-static)
+endif()
+
+set(V0_WIN_COMPILE_DEFS WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+set(V0_WARNING_FLAGS $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -Wpedantic -Wshadow>)
+
 # ---------------------------------------------------------------------------
 # Vendored dependencies (pinned, see third_party/THIRD_PARTY.md)
 # ---------------------------------------------------------------------------
@@ -99,15 +108,54 @@ target_compile_definitions(v0blox_core PUBLIC
   ASIO_NO_DEPRECATED
   V0_VERSION="${PROJECT_VERSION}"
 )
-target_compile_options(v0blox_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+target_compile_options(v0blox_core PRIVATE ${V0_WARNING_FLAGS})
 target_link_libraries(v0blox_core PUBLIC v0_sqlite3 v0_argon2 Threads::Threads)
+if(WIN32)
+  target_compile_definitions(v0blox_core PUBLIC ${V0_WIN_COMPILE_DEFS})
+  target_link_libraries(v0blox_core PUBLIC ws2_32 mswsock bcrypt)
+endif()
 
 # ---------------------------------------------------------------------------
 # Server executable
 # ---------------------------------------------------------------------------
 add_executable(v0blox_server backend/src/main.cpp)
 target_link_libraries(v0blox_server PRIVATE v0blox_core)
-target_compile_options(v0blox_server PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+target_compile_options(v0blox_server PRIVATE ${V0_WARNING_FLAGS})
+
+# ---------------------------------------------------------------------------
+# Client core: C++ API client shared by the Windows GUI and the tests
+# ---------------------------------------------------------------------------
+add_library(v0blox_client_core STATIC
+  client/src/api_client.cpp
+  client/src/http_transport.cpp
+)
+target_include_directories(v0blox_client_core PUBLIC
+  ${V0_ROOT}/client/include
+  ${V0_THIRD_PARTY}
+  ${V0_THIRD_PARTY}/asio/include
+)
+target_compile_definitions(v0blox_client_core PUBLIC ASIO_STANDALONE ASIO_NO_DEPRECATED)
+target_compile_options(v0blox_client_core PRIVATE ${V0_WARNING_FLAGS})
+target_link_libraries(v0blox_client_core PUBLIC Threads::Threads)
+if(WIN32)
+  target_compile_definitions(v0blox_client_core PUBLIC ${V0_WIN_COMPILE_DEFS})
+  target_link_libraries(v0blox_client_core PUBLIC ws2_32 mswsock)
+endif()
+
+# Native Windows desktop client (Win32 GUI). Built when targeting Windows:
+# natively with MSVC/MinGW, or cross-compiled with cmake/toolchains/mingw-w64.cmake.
+if(WIN32)
+  add_executable(v0blox_client WIN32
+    client/win32/main.cpp
+    client/win32/app.rc
+  )
+  target_include_directories(v0blox_client PRIVATE ${V0_ROOT}/client/win32)
+  target_link_libraries(v0blox_client PRIVATE v0blox_client_core user32 gdi32)
+  target_compile_options(v0blox_client PRIVATE ${V0_WARNING_FLAGS})
+  if(MINGW)
+    target_link_options(v0blox_client PRIVATE -municode)
+  endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -121,9 +169,10 @@ if(V0_BUILD_TESTS)
     backend/tests/test_database.cpp
     backend/tests/test_auth_service.cpp
     backend/tests/test_http_server.cpp
+    client/tests/test_client.cpp
   )
   target_include_directories(v0blox_tests PRIVATE ${V0_ROOT}/backend/tests)
-  target_link_libraries(v0blox_tests PRIVATE v0blox_core)
-  target_compile_options(v0blox_tests PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+  target_link_libraries(v0blox_tests PRIVATE v0blox_core v0blox_client_core)
+  target_compile_options(v0blox_tests PRIVATE ${V0_WARNING_FLAGS})
   add_test(NAME v0blox_tests COMMAND v0blox_tests)
 endif()

@@ -80,7 +80,7 @@ decision is revisited; do not silently change course.
 
 ## ADR-006: Web client first; desktop client deferred
 
-- **Status**: Accepted (2026-12-31)
+- **Status**: **Superseded by ADR-010** (same day). The React web client was removed; the client is now native C++ for Windows.
 - **Context**: TASK.MD asks for a complete cross-platform desktop client
   including a 3D game client, and a responsive website.
 - **Decision**: Ship the **responsive web client** (React 18 + TypeScript +
@@ -127,6 +127,61 @@ decision is revisited; do not silently change course.
   for user-created game logic, executed on the dedicated game server with limits
   on CPU time, memory and API access. User content must never execute native
   code on the platform backend.
+
+## ADR-010: Native C++ Windows client replaces the web client
+
+- **Status**: Accepted (2026-12-31, session 2). Supersedes ADR-006 / ADR-007 context for the client.
+- **Context**: The project owner asked for the whole product in C++ ("not a web
+  client") and for both apps to run as Windows `.exe` files. TASK.MD asks for a
+  C++-based platform and a cross-platform desktop client.
+- **Decision**: Remove the React/TypeScript web client (`web/`) and ship a
+  **native Win32 GUI client** written in C++20 (`client/win32/main.cpp`), built
+  on a platform-neutral C++ API client core (`v0blox_client_core`: Asio HTTP/1.1
+  + JSON). The backend stays C++20 and gains Windows support so it also builds
+  as `v0blox_server.exe`.
+- **Why Win32 instead of Qt / Dear ImGui / Electron-style shells**: no extra
+  dependency or DLLs, small statically linked `.exe`, direct use of standard
+  Windows controls, and it cross-compiles with MinGW-w64. Qt would need a full
+  Windows Qt SDK; Dear ImGui needs a renderer backend (OpenGL/D3D) for little
+  gain at this UI size.
+- **Why the client core is separate**: the same C++ networking/JSON code is
+  tested on Linux against the real server (`client/tests`), while only the
+  Win32 window layer is Windows-specific.
+- **Session transport in the client**: the server API is unchanged. The client
+  reads the `v0_session` cookie from `Set-Cookie` on register/login and sends
+  it as `Authorization: Bearer <token>` afterwards; the token stays in memory.
+- **Consequences**: the product now has no website (the server keeps optional
+  static hosting for a future site). The client is Windows-only for now; the
+  earlier web UI screenshots were removed. Win32 UI code was compiled but not
+  executed in the Linux development VM (no Windows/Wine) - see ADR-011.
+
+## ADR-011: Windows build via MinGW-w64 cross-compilation; static runtime
+
+- **Status**: Accepted (2026-12-31, session 2)
+- **Context**: The development VM is Linux with no root and no Windows. The
+  project owner wants Windows `.exe` files now.
+- **Decision**: Add CMake support for Windows (`WIN32` defs/libs, Win32 GUI
+  subsystem target, `-static` for MinGW) and a toolchain file
+  `cmake/toolchains/mingw-w64.cmake`. Verified with **llvm-mingw 20261215**
+  (clang 23, UCRT) cross-compiling both `v0blox_server.exe` and
+  `v0blox_client.exe`; `scripts/build-windows.sh` wraps this. A native Windows
+  build with MSVC or MinGW is supported by the CMake files but not tested here.
+- **Portability changes needed**: CSPRNG (`BCryptGenRandom`), UTC time
+  (`gmtime_s`/`_mkgmtime`), console stop handling (`SetConsoleCtrlHandler`
+  instead of `asio::signal_set`), automatic creation of the database folder.
+- **Consequences**: both `.exe` files import only system DLLs. The `.exe`
+  files were **not executed** in this environment. The first real Windows
+  session must smoke-test: server start, client sign-up/sign-in, profile
+  save, sign-out, and the Argon2 timing.
+
+## ADR-012: Client transport is plain HTTP for now (TLS pending)
+
+- **Status**: Accepted, interim (2026-12-31, session 2)
+- **Decision**: `ApiClient` supports `http://host[:port][/path]` only, with a
+  15 s timeout. No TLS library is vendored yet.
+- **Consequences**: fine for local/LAN play and development. Before any public
+  deployment the client must support TLS (options: Windows Schannel, or
+  vendored OpenSSL/mbedTLS) and login should reject plain HTTP for remote hosts.
 
 ---
 

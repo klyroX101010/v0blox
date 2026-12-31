@@ -1,9 +1,6 @@
 # Build output
 /build/
-/web/dist/
-
-# Dependencies
-/web/node_modules/
+/build-windows/
 
 # Local data and secrets
 /data/

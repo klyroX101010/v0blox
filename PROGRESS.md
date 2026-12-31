@@ -113,6 +113,98 @@ then the PostgreSQL adapter and Phase 3 game catalogue.
 
 ---
 
+## Session 2 - 2026-12-31
+
+**Phase**: 1 (Foundation) - native C++ client and Windows executables.
+
+**Trigger**: The project owner asked why the client was a web app, asked for the
+client to be fully C++, and asked that both apps run as Windows `.exe` files.
+
+### Tasks completed
+
+1. Removed the React/TypeScript web client (`web/`, web screenshots, Vite dev
+   setup). ADR-006 marked superseded; ADR-010 records the native client choice.
+2. Made the C++ backend portable to Windows: `BCryptGenRandom` for random
+   bytes, `gmtime_s`/`_mkgmtime` for UTC time, `SetConsoleCtrlHandler` for
+   Ctrl+C/close in `main.cpp` (`asio::signal_set` is POSIX-only), automatic
+   creation of the database folder.
+3. Installed llvm-mingw 20261215 (clang 23, UCRT) under `~/.local/opt` (outside
+   the repo) as the Windows cross toolchain.
+4. CMake: Windows compile definitions and system libraries (`ws2_32`,
+   `mswsock`, `bcrypt`), static runtime for MinGW, `client` targets, MSVC-safe
+   warning flags; toolchain file `cmake/toolchains/mingw-w64.cmake` and
+   `scripts/build-windows.sh`.
+5. Wrote the C++ client core (`v0blox_client_core`): `http_transport` (Asio
+   async connect/write/read with 15 s timeout, reads `Set-Cookie: v0_session`)
+   and `ApiClient` (register, login, logout, session, me, update profile,
+   public profile, typed errors with field messages).
+6. Wrote the native Win32 GUI client (`client/win32/main.cpp`, `app.rc`,
+   `app.manifest`): sign in, create account, dashboard (avatar preview, display
+   name, bio, avatar colour with swatches, save, sign out, account facts),
+   error display, Enter-to-submit, Tab navigation, dark theme.
+7. Added client integration tests (`client/tests/test_client.cpp`) against the
+   real in-process server; Linux build now 55 test cases / 1217 assertions.
+8. Cross-compiled `v0blox_server.exe` (console) and `v0blox_client.exe` (GUI);
+   verified they are PE32+ x86-64 files that import only system DLLs.
+9. Updated Dockerfile, CI workflow, README, `.env.example`, `.gitignore`, and
+   the tracking documents.
+
+### Files created
+
+- `client/include/v0blox/client/api_client.hpp`,
+  `client/include/v0blox/client/http_transport.hpp`,
+  `client/src/api_client.cpp`, `client/src/http_transport.cpp`,
+  `client/win32/main.cpp`, `client/win32/app.manifest`, `client/win32/app.rc`,
+  `client/tests/test_client.cpp`
+- `cmake/toolchains/mingw-w64.cmake`, `scripts/build-windows.sh`
+- Build outputs (ignored by git): `build-windows/v0blox_server.exe` (3.4 MB),
+  `build-windows/v0blox_client.exe` (1.2 MB)
+
+### Files modified
+
+- `CMakeLists.txt`, `backend/src/core/util.cpp`, `backend/src/core/logger.cpp`,
+  `backend/src/db/database.cpp`, `backend/src/main.cpp`
+- `Dockerfile`, `.github/workflows/ci.yml`, `.gitignore`, `.env.example`,
+  `README.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `ROADMAP.md`, `CHANGELOG.md`,
+  `TODO.md`, `CURRENT_STATUS.md`, `PROGRESS.md`
+
+### Files removed
+
+- `web/` (entire React web client and node_modules), `docs/screenshots/`
+
+### Tests performed and results
+
+- Linux: `cmake --build build` clean; `./build/v0blox_tests` -> **55/55 test
+  cases, 1217/1217 assertions pass** (4 new cases for the C++ API client
+  against the real server: register/session/profile/logout/login flow, field
+  errors, unreachable/invalid server).
+- Windows cross build (llvm-mingw): `v0blox_server.exe` and `v0blox_client.exe`
+  build with no warnings. `file` reports PE32+ x86-64; subsystem GUI for the
+  client, console for the server. `llvm-objdump -p` shows imports only from
+  KERNEL32, USER32, GDI32, WS2_32, MSWSOCK, bcrypt and UCRT API sets.
+- Not verified: the `.exe` files were **not executed** (Linux VM has no
+  Windows and no Wine). The Win32 UI was not seen on screen. A native MSVC /
+  MinGW-on-Windows build was not tried. Docker and GitHub Actions not run.
+
+### Problems encountered and solutions
+
+- `pip install` unusable for toolchains -> downloaded the official llvm-mingw
+  release tarball.
+- Backend used POSIX-only `getrandom`, `gmtime_r`, `timegm` and
+  `asio::signal_set` -> added `_WIN32` code paths and verified by cross build.
+- First Win32 draft created dynamic static texts and the avatar without control
+  ids (so they could not be updated) -> fixed ids/avatar creation before the
+  first Windows build; only one sign-compare warning remained and was fixed.
+
+### Remaining work
+
+- Run `v0blox_server.exe` and `v0blox_client.exe` on a real Windows machine and
+  smoke-test the GUI (see TODO.md P0).
+- Then continue with the previous next task: Phase 2 change-password and
+  revoke-all-sessions, PostgreSQL adapter.
+
+---
+
 Format for new entries:
 
 ```

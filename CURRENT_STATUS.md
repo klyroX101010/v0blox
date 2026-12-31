@@ -1,81 +1,90 @@
 # v0blox - Current Status
 
 Single source of truth for the project state. Last updated: **2026-12-31**
-(end of session 1).
+(end of session 2).
 
 ## Snapshot
 
 | Field | Value |
 |-------|-------|
 | Current phase | **Phase 1 complete (for the vertical slice); Phase 2 in progress** |
-| Overall estimated completion | **~8%** of the full TASK.MD vision (Phase 1 ~85%, Phase 2 ~40%, Phase 3 ~10%, Phases 4-10: 0%) |
-| Build status | Backend: builds clean on GCC 13.3 (`-Wall -Wextra -Wpedantic -Wshadow`, no warnings). Web: `tsc --noEmit` + `vite build` pass |
-| Test status | Backend: **51/51 test cases, 1161/1161 assertions pass** (`./build/v0blox_tests`). Web: no automated tests yet |
-| Last completed task | Vertical slice: register / login / session / profile over C++ API + SQLite persistence + React client, verified in a real browser |
+| Overall estimated completion | **~8%** of the full TASK.MD vision (Phase 1 ~90%, Phase 2 ~40%, Phase 3 ~10%, Phases 4-10: 0%) |
+| Applications | `v0blox_server.exe` (C++20, console) and `v0blox_client.exe` (C++20, Win32 GUI) - both built by the MinGW-w64 cross build. No web client. |
+| Build status | Linux backend + tests: clean, no warnings. Windows cross build (llvm-mingw): both `.exe` files build with no warnings, static runtime, only system DLL imports |
+| Test status | Linux: **55/55 test cases, 1217/1217 assertions pass** (includes 4 new cases driving the C++ API client against the real server). Windows `.exe` files: **built, not executed** (no Windows/Wine in the VM) |
+| Last completed task | Replaced the React web client with a native C++ Win32 client and cross-built both apps as Windows `.exe` files |
 | Current task | None in progress (session closed) |
-| Exact next task | Phase 2: add change-password + revoke-all-sessions endpoints and background session cleanup; then PostgreSQL adapter (see TODO.md P0) |
+| Exact next task | Smoke-test `v0blox_server.exe` and `v0blox_client.exe` on a real Windows machine; then Phase 2 change-password + revoke-all-sessions (see TODO.md P0) |
 
 ## Completed features (implemented and tested)
 
-- C++20 backend with CMake build, vendored pinned dependencies, warnings clean.
-- Async HTTP/1.1 server (Asio): keep-alive, timeouts, 16 KB head limit, 1 MiB
-  body limit (configurable), 501 for chunked bodies, HEAD, parse error handling.
-- Router (`:params`, 404, 405 + `Allow`), JSON error model.
-- SQLite persistence with migrations (embedded at build time), transactions and
-  savepoints, prepared statements everywhere.
-- Registration, login (username or email), logout, session validation.
-- Argon2id password hashing; opaque session tokens stored as BLAKE2b-256 hashes.
-- `HttpOnly; SameSite=Lax` session cookie, optional bearer tokens, CSRF origin
-  check for cookie-authenticated writes.
-- Per-IP (register+login), per-account (login), and general API rate limits.
-- Profile read/update (`displayName`, `bio`, `avatarColor`) and public profiles.
-- Audit log for register, login success/failure, logout, profile updates.
-- Static file hosting with SPA fallback and traversal protection.
-- Web client: landing, sign-up, sign-in, guarded dashboard with profile editor,
-  logout, 404, error states, responsive design system.
-- Verified live: browser sign-up → dashboard shows the user → profile edit saved
-  → logout → sign-in (wrong password error, then correct) → dashboard reloads
-  persisted data. Curl flow through Vite proxy verified; production static
-  serving from the C++ server on :8080 verified.
+- **Server (C++20)**: async HTTP/1.1 on Asio (keep-alive, timeouts, 16 KB head
+  limit, 1 MiB body limit, 501 for chunked bodies, HEAD, parse errors), router
+  with `:params` and 404/405, JSON error model, structured UTC logger, config
+  from environment, worker thread pool.
+- **Persistence**: SQLite with thread-safe wrapper, prepared statements,
+  transactions/savepoints, embedded versioned migrations (`0001_init`: users,
+  sessions, audit_log), automatic creation of the database folder.
+- **Accounts**: register, login (username or email), logout, session check;
+  Argon2id hashing; opaque 256-bit session tokens stored as BLAKE2b-256 hashes;
+  `HttpOnly; SameSite=Lax` cookie + bearer token support; CSRF origin check;
+  per-IP and per-account rate limits; audit log; dummy-hash timing equalisation.
+- **Profiles**: display name, bio, avatar colour (upper-case hex), public profile endpoint.
+- **C++ client core** (`v0blox_client_core`, platform neutral): HTTP/1.1
+  transport over Asio with 15 s timeout; register, login, logout, session, me,
+  update profile, public profile; typed errors with field messages; reads the
+  session token from the `Set-Cookie` header and sends it as a bearer token.
+- **Windows client** (`client/win32/main.cpp`, Win32 GUI): sign in (with
+  editable server URL), create account, dashboard with avatar preview, display
+  name, bio, avatar colour hex field + ten swatches, Save, Sign out, account
+  facts, inline errors, entered-by-default buttons, Tab navigation, dark theme.
+- **Windows server**: the same backend builds as `v0blox_server.exe` with
+  Windows CSPRNG, UTC time, Ctrl+C/close handling.
+- **Build**: CMake with Windows extras, MinGW-w64 toolchain file,
+  `scripts/build-windows.sh`, static runtime for MinGW.
 
 ## Partially completed
 
-- CI workflow added (`.github/workflows/ci.yml`) - not yet run on GitHub.
-- Dockerfile added - not yet built (no Docker daemon in this environment).
+- Win32 GUI client: compiled and linked as a GUI `.exe`; **not run or viewed on
+  Windows** in the dev VM. First Windows session must verify it.
+- Native Windows build with MSVC or MinGW-on-Windows: CMake supports it, not tried.
+- CI workflow: Linux backend job + Windows cross-build job (not yet run on GitHub).
+- Dockerfile for the Linux server: not yet built.
 - Security hardening: hashing, validation, limits, CSRF, rate limits, audit log
-  exist; CSP, bot defence, shared limits, moderation tools are missing.
-- Web tests: typecheck/build only.
+  exist; TLS for the client, CSP (static hosting), bot defence, shared limits,
+  moderation tools are missing.
 
 ## Not started
 
-Game catalogue/discovery, creator dashboard, 3D engine, game client, Studio,
-multiplayer, social (friends/chat/groups), avatar system/inventory, marketplace,
-currency/payments, moderation tooling, desktop client, production deployment
-and monitoring.
+Game catalogue/discovery, creator dashboard, 3D engine, game client rendering,
+Studio, multiplayer, social (friends/chat/groups), avatar system/inventory,
+marketplace, currency/payments, moderation tooling, website, production
+deployment and monitoring.
 
 ## Known bugs and limitations
 
-- Rate limiting is in-memory per process; not shared across instances and reset
-  on restart. Fixed-window limiter allows a burst at window boundaries.
+- The client uses plain `http://` only (no TLS yet, ADR-012). Do not expose the
+  server directly to the internet without a TLS tunnel/proxy.
+- Client network calls are synchronous on the UI thread (wait cursor shown).
+  A slow or unreachable server can freeze the window for up to 15 s.
+- Client window layout uses fixed pixels at 96 DPI without per-monitor DPI
+  awareness; high-DPI displays rely on Windows scaling (text may look soft).
+- Client session token is kept in memory only: closing the client signs you out.
+- Rate limiting is in-memory per process (not shared, resets on restart; fixed
+  windows allow boundary bursts).
 - SQLite only: single writer, single node. PostgreSQL adapter pending.
-- Account recovery and email verification do not exist; there is no email
-  sending of any kind.
+- Account recovery and email verification do not exist; there is no email sending.
 - Expired sessions are removed only at startup and on register/login.
-- No background maintenance timers exist yet.
-- Auth requests are bounded only by rate limits; the worker queue is unbounded
-  (a flood of Argon2id work could queue up).
-- Vite dev proxy rewrites `Origin` to `http://localhost:3000`; this is only for
-  development. Production relies on same-origin or `V0_PUBLIC_ORIGIN`.
-- `data/v0blox.db` in the working tree is local dev data (ignored by git).
-- Browser console shows React Router v7 future-flag warnings (harmless).
-- The web app was visually checked in a desktop-width layout (DOM metrics) and
-  a narrow (~550 px) layout; tablet widths were not reviewed.
+- Auth worker queue is unbounded (flood of Argon2id work could queue up).
+- SQLite file `data/v0blox.db` in the working tree is local dev data (ignored by git).
 
 ## Current blockers
 
-- No root, no Docker, no PostgreSQL or Redis binaries in the development VM.
-  PostgreSQL adapter, Redis-backed limits and container verification need a
-  container runtime or remote instances.
+- No Windows machine and no Wine in the development VM: the `.exe` files could
+  only be cross-compiled, not executed. GUI behaviour needs a real Windows session.
+- No root, no Docker, no PostgreSQL or Redis binaries in the VM: PostgreSQL
+  adapter, Redis-backed limits and container verification need a container
+  runtime or remote instances.
 - Email-based account recovery needs an email provider choice/credentials.
 
 ## Important technical decisions (see DECISIONS.md)
@@ -85,27 +94,33 @@ and monitoring.
 - ADR-003: pinned vendored dependencies in `third_party/`.
 - ADR-004: opaque session tokens, hash-at-rest, cookie + bearer.
 - ADR-005: CSRF via SameSite=Lax + Origin allow-list.
-- ADR-006: web client first; desktop/3D client deferred to Phase 4.
+- ADR-006: (superseded) web client first.
 - ADR-007: in-memory fixed-window rate limiter (interim).
-- ADR-008: 3D engine/client technology still OPEN.
+- ADR-008: 3D engine technology still OPEN.
 - ADR-009: sandboxed user scripting (Luau candidate), proposed.
+- **ADR-010: native C++ Windows client (Win32 GUI) replaces the web client.**
+- **ADR-011: Windows build via MinGW-w64 cross-compilation, static runtime.**
+- **ADR-012: client transport is plain HTTP for now (TLS pending).**
 
 ## Key files for the next session
 
+- `client/win32/main.cpp` - Win32 GUI (screens, controls, actions)
+- `client/src/api_client.cpp`, `client/src/http_transport.cpp` - client networking
 - `backend/src/app/app.cpp` - route table and request glue
 - `backend/src/auth/auth_service.cpp` - account/session logic
 - `backend/src/db/database.cpp`, `backend/include/v0blox/db/database.hpp` - DB seam for PostgreSQL
-- `db/migrations/0001_init.sql`
-- `backend/tests/test_http_server.cpp` - integration test patterns
-- `web/src/pages/Home.tsx`, `web/src/auth/AuthContext.tsx`, `web/src/api/client.ts`
+- `client/tests/test_client.cpp`, `backend/tests/test_http_server.cpp` - test patterns
+- `scripts/build-windows.sh`, `cmake/toolchains/mingw-w64.cmake`
 - `TODO.md`, `ROADMAP.md`, `PROGRESS.md`
 
-## How to run (verified this session)
+## How to build (verified this session)
 
 ```bash
+# Linux backend + tests
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build
 ./build/v0blox_tests
-cd web && npm install && npm run build && cd ..
-V0_DB_PATH=data/v0blox.db V0_STATIC_DIR=web/dist ./build/v0blox_server   # :8080
-# dev: backend on :8080 + (cd web && npm run dev) on :3000 (API proxy)
+
+# Windows executables from Linux (llvm-mingw under ~/.local/opt here)
+scripts/build-windows.sh
+# -> build-windows/v0blox_server.exe, build-windows/v0blox_client.exe
 ```

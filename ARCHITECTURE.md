@@ -6,27 +6,34 @@ shape of later phases. Planned parts are labelled **Planned**.
 ## 1. System overview
 
 ```
-                          +-----------------------------------+
-  Browser (web client)    |  v0blox_server  (C++20)          |
-  React + TypeScript      |                                   |
-  +-------------------+   |  HttpServer (Asio, 1 I/O thread)  |
-  | Landing / Login / |-->|    -> Router                      |
-  | Register / Home   |   |    -> App (API + static files)    |     +---------------+
-  +-------------------+   |       -> Auth / Users / Audit     |---->| SQLite (WAL)  |
-           |              |       -> SessionRepository       |     | users         |
-           | HTTPS/HTTP   |  Worker pool (Argon2id, DB, JSON) |     | sessions      |
-           +--------------|  Modules: auth, users, audit,     |     | audit_log     |
-                          |           http, db, core          |     +---------------+
-                          +-----------------------------------+
+  +-----------------------------------------+          +--------------------------------------+
+  |  v0blox_client.exe  (C++20, Win32 GUI)  |          |  v0blox_server.exe  (C++20)          |
+  |                                         |          |                                      |
+  |  Win32 screens: sign in / create        |  HTTP/1.1|  HttpServer (Asio, 1 I/O thread)     |
+  |  account / dashboard + profile editor   |--------->|    -> Router                         |
+  |  v0blox_client_core:                    |  JSON    |    -> App (API + optional static)    |
+  |    ApiClient + HTTP transport (Asio)    |          |       -> Auth / Users / Audit        |
+  +-----------------------------------------+          |       -> SessionRepository           |
+                                                       |  Worker pool (Argon2id, DB, JSON)    |
+                                                       |  Modules: auth, users, audit, http,  |
+                                                       |           db, core                   |
+                                                       |                                      |
+                                                       |  SQLite (WAL): users, sessions,      |
+                                                       |  audit_log, schema_migrations        |
+                                                       +--------------------------------------+
 ```
 
-- One C++ process (`v0blox_server`) is the API and (optionally) the static host
-  for the built web client.
-- The web client calls `/api/v1/*` on the same origin. In development, Vite
-  proxies `/api` to the backend.
+- Two native C++20 executables. The server is cross-platform (Linux and
+  Windows); the client is a native Windows app (Win32 GUI) built on a
+  platform-neutral C++ API client core.
+- The client talks to the server over plain HTTP/1.1 + JSON (`http://host:port`).
+  It receives the session token from the `Set-Cookie` header at register/login
+  and sends it as `Authorization: Bearer <token>` on later calls.
+- There is **no web client** any more. The move from React to a native C++
+  client is recorded in DECISIONS.md (ADR-010). The server's optional static
+  file hosting remains for a future website.
 - **Planned**: Redis (cache, shared rate limits, presence), PostgreSQL
-  (production persistence), dedicated game servers, a gateway for WebSocket
-  realtime traffic.
+  (production persistence), dedicated game servers, WebSocket gateway.
 
 ## 2. Backend modules
 
@@ -48,7 +55,7 @@ and runs it, so tests can exercise the full app in-process.
 | auth | `password`, `session_repository`, `auth_service` | Argon2id hashing, sessions, register/login/logout/authenticate |
 | audit | `audit_log` | Append-only security event log |
 | http | `http_request`, `http_response`, `router`, `http_server` | HTTP/1.1 parsing, routing, async server |
-| app | `app`, `static_files` | Route table, auth/CSRF/rate-limit glue, static SPA hosting |
+| app | `app`, `static_files` | Route table, auth/CSRF/rate-limit glue, optional static hosting |
 
 ### Request path
 
@@ -60,8 +67,8 @@ and runs it, so tests can exercise the full app in-process.
 3. `App::handle` picks the API path or the static file handler.
    - API: per-IP API limit, origin check for cookie-authenticated unsafe
      methods, then `Router::dispatch`.
-   - Static: path traversal protection, MIME type, cache headers, SPA fallback
-     to `index.html`.
+   - Static (optional): path traversal protection, MIME type, cache headers,
+     SPA fallback to `index.html`.
 4. Handlers throw `ApiError` for expected failures; `App` converts them to the
    JSON error shape. Unexpected exceptions become `500` and are logged.
 5. The response is posted back to the I/O thread and written with keep-alive
@@ -76,7 +83,21 @@ and runs it, so tests can exercise the full app in-process.
 - `db::Database` serialises access with one recursive mutex around a single
   SQLite connection (`FULLMUTEX`, WAL for file databases). Writes are wrapped in
   `BEGIN IMMEDIATE` transactions; nested `transaction()` calls use savepoints.
+  Parent folders of the database file are created on open.
 - `RateLimiter` is process-local and mutex-protected.
+
+### Platform portability (Windows / Linux)
+
+| Concern | POSIX | Windows |
+|---------|-------|---------|
+| Network | Asio (epoll/io_uring) | Asio (winsock, `ws2_32`/`mswsock`) |
+| Random bytes | `getrandom(2)` | `BCryptGenRandom` (`bcrypt.dll`) |
+| UTC time | `gmtime_r`, `timegm` | `gmtime_s`, `_mkgmtime` |
+| Stop signal | `asio::signal_set` (SIGINT/SIGTERM) | `SetConsoleCtrlHandler` |
+| Console encoding | UTF-8 | UTF-8 log output; client GUI uses UTF-16 Win32 APIs |
+
+The Windows executables are built with MinGW-w64 (llvm-mingw or GCC) cross or
+native, or MSVC; the MinGW builds link the runtime statically (`-static`).
 
 ## 3. Data model (migration 0001)
 
@@ -98,10 +119,11 @@ self-contained. Never edit an applied migration; add a new file.
 
 - **Passwords**: Argon2id (`m=19456 KiB, t=2, p=1`, 16-byte random salt, 32-byte
   hash), encoded per password so parameters can be raised later.
-- **Sessions**: 32 random bytes from `getrandom(2)`, base64url encoded. Only the
-  BLAKE2b-256 hex digest is stored. Transport: `v0_session` cookie with
+- **Sessions**: 32 random bytes from the system CSPRNG, base64url encoded. Only
+  the BLAKE2b-256 hex digest is stored. Transport: `v0_session` cookie with
   `HttpOnly; SameSite=Lax; Path=/` (plus `Secure` when `V0_SECURE_COOKIES=true`),
-  or `Authorization: Bearer <token>` for API clients.
+  or `Authorization: Bearer <token>`. The Windows client stores the token in
+  memory only and sends it as a bearer token.
 - **CSRF**: cookie-authenticated, state-changing requests with an `Origin`
   header must match `V0_PUBLIC_ORIGIN`, the configured allow-list, or the
   `Host` header. `SameSite=Lax` is a second layer. Bearer-token requests are
@@ -120,36 +142,62 @@ self-contained. Never edit an applied migration; add a new file.
   no request body echo, internal errors logged but not exposed.
 - **Logging**: request log includes path only (no query strings, no bodies, no
   tokens). Session tokens are never logged.
+- **Client transport**: plain HTTP, 15 s timeout per request, no TLS yet (see
+  ADR-012). Tokens are not written to disk.
 
 Not implemented yet: email verification, password reset, CAPTCHA/bot defence,
-shared rate limits across instances, moderation tooling, 2FA.
+shared rate limits across instances, moderation tooling, 2FA, TLS for the client.
 
-## 5. Web client
+## 5. Native client (C++20, Win32)
 
-- React 18 + TypeScript + Vite, React Router 6. State: one `AuthContext` that
-  hydrates from `GET /api/v1/auth/session` and exposes login/register/logout/
-  updateProfile.
-- Pages: `/` landing, `/login`, `/register`, `/home` (guarded dashboard),
-  `*` 404. The dashboard sidebar shows planned modules with a "Soon" badge and
-  no clickable dead controls.
-- Design system in `web/src/styles.css`: colour/spacing/radius tokens, buttons,
-  inputs, cards, badges, alerts, spinner, avatar, responsive layouts and
-  reduced-motion support.
-- Errors: `ApiError` carries `status`, `code`, `message`, `fields`; forms show a
-  form-level alert plus per-field messages.
+```
+client/
+  include/v0blox/client/api_client.hpp      ApiClient, User, Session, Error
+  include/v0blox/client/http_transport.hpp  URL parsing, HTTP exchange
+  src/api_client.cpp                        API calls + error mapping
+  src/http_transport.cpp                    Asio async connect/write/read with timeout
+  win32/main.cpp                            Win32 GUI (window, screens, widgets, actions)
+  win32/app.rc, app.manifest                Common Controls v6 manifest, version info
+```
+
+- **Core (`v0blox_client_core`)**: platform-neutral C++20 static library. It
+  speaks HTTP/1.1 to the server: one request per connection (`Connection:
+  close`), 15 s timeout, reads `Set-Cookie: v0_session=...` from login/register
+  and sends `Authorization: Bearer` afterwards. API failures become
+  `ApiClient::Error{status, code, message, fields}`; network failures use
+  `status = 0, code = "network_error"`. The same core is tested on Linux
+  against the real server.
+- **GUI (`v0blox_client.exe`, subsystem Windows GUI)**: one top-level window
+  with three screens built from standard Win32 controls (STATIC, EDIT, BUTTON):
+  - **Sign in**: username/email, password, editable server URL, error area.
+  - **Create account**: username, email, optional display name, password.
+  - **Dashboard**: welcome line, avatar preview (custom-drawn circle with
+    initials), display name, bio (multiline), avatar colour hex field + ten
+    colour swatches (owner-drawn), Save, Sign out, account facts (username,
+    role, member since, session expiry).
+  - Dark colour scheme via `WM_CTLCOLORSTATIC` / `WM_CTLCOLOREDIT`; Segoe UI
+    fonts; Tab moves between controls (`IsDialogMessage`); Enter submits the
+    current form.
+  - Network calls are synchronous on the UI thread with a wait cursor (fine for
+    a local or LAN server; a worker thread is a later improvement).
+  - No third-party GUI toolkit: only `user32` and `gdi32`.
+- **Not yet**: TLS, password change/recovery screens, avatars/inventory,
+  friends/chat, game discovery, Studio.
 
 ## 6. Planned architecture for later phases
 
 - **3D engine and game client** (Phase 4): C++20 engine library (rendering,
-  physics, scene graph, asset pipeline, audio) with a client shell. Engine and
-  client framework choice is tracked in DECISIONS.md (ADR-008, open).
+  physics, scene graph, asset pipeline, audio) with the native C++ client as
+  host. Engine and rendering technology choice is tracked in DECISIONS.md
+  (ADR-008, open).
 - **Realtime** (Phase 5): WebSocket gateway for lobbies/chat; dedicated
   authoritative game servers in C++ (fixed-tick simulation, UDP or WebSocket
   transport), client prediction + server reconciliation + interpolation;
   orchestration service for matchmaking/instance lifecycle.
-- **Studio** (Phase 6): browser-based editor with a scene hierarchy, viewport,
-  inspector, asset browser and a sandboxed script VM (Luau candidate) that runs
-  on the game servers, never native user code.
+- **Studio** (Phase 6): editor with a scene hierarchy, viewport, inspector,
+  asset browser and a sandboxed script VM (Luau candidate) that runs on the
+  game servers, never native user code. Primary surface is planned as a web
+  Studio; the desktop client hosts play and creator tools.
 - **Persistence at scale** (Phase 5+/9): PostgreSQL adapter behind repository
   interfaces, Redis for shared rate limits/sessions/presence, horizontal gateway
   scaling, object storage for assets.
@@ -163,6 +211,12 @@ shared rate limits across instances, moderation tooling, 2FA.
   integration tests start the real `App` + `HttpServer` on an ephemeral port and
   talk raw TCP, covering the full account flow, error paths, CSRF, rate limits,
   keep-alive, protocol limits, restart persistence and static file serving.
-- Web: `tsc --noEmit` + `vite build`. No web unit/e2e tests yet.
-- CI workflow runs the backend build + `ctest` and the web build (not yet run on
-  GitHub).
+- `client/tests`: the C++ API client core is driven against the real server
+  (register, session, profile update, logout, login, error mapping, network
+  errors, URL validation).
+- Total: 55 test cases, 1217 assertions (Linux build).
+- The Win32 GUI itself (`client/win32/main.cpp`) is compiled by the MinGW-w64
+  cross build and checked for warnings, but **was not executed** in the Linux
+  development VM (no Windows or Wine). Smoke-test on Windows first.
+- CI workflow runs the Linux build + `ctest` and the Windows cross build (not
+  yet run on GitHub).
