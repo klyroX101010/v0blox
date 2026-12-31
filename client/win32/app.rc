@@ -1,11 +1,12 @@
-// Resource script for v0blox_client.exe (icon-free; manifest + version info).
+// Resource script for v0blox_client.exe: icon, manifest, version info.
 // Use raw numeric ids so the script builds with MinGW windres and MSVC rc alike.
 
+1 ICON "app.ico"
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0,2,0,0
-PRODUCTVERSION 0,2,0,0
+FILEVERSION 0,3,0,0
+PRODUCTVERSION 0,3,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -18,11 +19,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "v0blox"
       VALUE "FileDescription", "v0blox client"
-      VALUE "FileVersion", "0.2.0"
+      VALUE "FileVersion", "0.3.0"
       VALUE "InternalName", "v0blox_client"
       VALUE "OriginalFilename", "v0blox_client.exe"
       VALUE "ProductName", "v0blox"
-      VALUE "ProductVersion", "0.2.0"
+      VALUE "ProductVersion", "0.3.0"
     END
   END
   BLOCK "VarFileInfo"

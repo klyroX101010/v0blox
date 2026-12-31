@@ -205,6 +205,65 @@ client to be fully C++, and asked that both apps run as Windows `.exe` files.
 
 ---
 
+## Session 3 - 2026-12-31
+
+**Phase**: 1 (Foundation) - GUI improvements for the Windows client.
+
+**Trigger**: Project owner asked to improve the GUI.
+
+### Tasks completed
+
+1. Redesigned the Win32 client layout: 880x700 window with a 268 px sidebar.
+   Sidebar has a painted brand mark, tagline + feature list on the account
+   screens, and on the dashboard a user card, navigation list with "Soon" items
+   and the Sign out button.
+2. Owner-drawn buttons (`BS_OWNERDRAW` + WM_DRAWITEM): gradient primary buttons
+   via `GradientFill` (msimg32), dark bordered secondary buttons, link-style
+   text buttons with hover underline; hover/pressed/focus/disabled states.
+   Added a button-subclass wndproc to track hover (TrackMouseEvent).
+3. Custom-painted input fields: borderless edits inside rounded frames drawn by
+   the window, accent focus ring driven by EN_SETFOCUS/EN_KILLFOCUS; rounded
+   profile and account cards on the dashboard.
+4. Circular colour swatches with selection and hover rings; larger avatar.
+5. Generated an app icon (`scripts/make_icon.py` -> `client/win32/app.ico`,
+   256x256 PNG-in-ICO) and embedded it in app.rc; window uses it for the title
+   bar and taskbar. File version bumped to 0.3.0.
+6. Busy labels on submit buttons ("Signing in...", "Creating account...",
+   "Saving...", "Signing out...") with the button disabled and wait cursor;
+   Esc on the create-account screen goes back to sign in.
+7. Window uses WS_CLIPCHILDREN and paints background, sidebar, cards, field
+   frames, brand and footer in WM_PAINT.
+
+### Files created
+
+- `client/win32/app.ico`, `scripts/make_icon.py`
+
+### Files modified
+
+- `client/win32/main.cpp` (full UI rewrite; logic/actions kept)
+- `client/win32/app.rc` (icon resource, version 0.3.0)
+- `CMakeLists.txt` (msimg32, app.ico source)
+- `CHANGELOG.md`, `PROGRESS.md`, `CURRENT_STATUS.md`, `README.md`, `ARCHITECTURE.md`
+
+### Tests performed and results
+
+- Linux build: clean; `./build/v0blox_tests` -> 55/55 cases, 1217/1217 assertions
+  pass (client core unchanged).
+- Windows cross build (llvm-mingw): `v0blox_client.exe` and `v0blox_server.exe`
+  build with no warnings. Client imports GDI32, USER32, MSIMG32, WS2_32,
+  KERNEL32 and UCRT API sets only. `llvm-readobj --coff-resources` shows ICON,
+  GROUP_ICON, VERSIONINFO and MANIFEST resources in the client.
+- Not verified: the `.exe` was not run (no Windows/Wine in the VM). The new
+  drawing code (gradients, rounded frames, hover states, layout coordinates)
+  has not been seen on screen and needs a visual check on Windows.
+
+### Remaining work
+
+- Visual smoke test of `v0blox_client.exe` on Windows (layout, icon, hover,
+  focus rings, busy labels, DPI scaling at 125%/150%).
+
+---
+
 Format for new entries:
 
 ```

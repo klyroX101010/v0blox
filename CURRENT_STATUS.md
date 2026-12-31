@@ -1,7 +1,7 @@
 # v0blox - Current Status
 
 Single source of truth for the project state. Last updated: **2026-12-31**
-(end of session 2).
+(end of session 3).
 
 ## Snapshot
 
@@ -12,7 +12,7 @@ Single source of truth for the project state. Last updated: **2026-12-31**
 | Applications | `v0blox_server.exe` (C++20, console) and `v0blox_client.exe` (C++20, Win32 GUI) - both built by the MinGW-w64 cross build. No web client. |
 | Build status | Linux backend + tests: clean, no warnings. Windows cross build (llvm-mingw): both `.exe` files build with no warnings, static runtime, only system DLL imports |
 | Test status | Linux: **55/55 test cases, 1217/1217 assertions pass** (includes 4 new cases driving the C++ API client against the real server). Windows `.exe` files: **built, not executed** (no Windows/Wine in the VM) |
-| Last completed task | Replaced the React web client with a native C++ Win32 client and cross-built both apps as Windows `.exe` files |
+| Last completed task | GUI improvements for the Windows client (v0.3.0): sidebar layout, owner-drawn buttons, rounded cards and fields, app icon, busy states |
 | Current task | None in progress (session closed) |
 | Exact next task | Smoke-test `v0blox_server.exe` and `v0blox_client.exe` on a real Windows machine; then Phase 2 change-password + revoke-all-sessions (see TODO.md P0) |
 
@@ -34,10 +34,17 @@ Single source of truth for the project state. Last updated: **2026-12-31**
   transport over Asio with 15 s timeout; register, login, logout, session, me,
   update profile, public profile; typed errors with field messages; reads the
   session token from the `Set-Cookie` header and sends it as a bearer token.
-- **Windows client** (`client/win32/main.cpp`, Win32 GUI): sign in (with
-  editable server URL), create account, dashboard with avatar preview, display
-  name, bio, avatar colour hex field + ten swatches, Save, Sign out, account
-  facts, inline errors, entered-by-default buttons, Tab navigation, dark theme.
+- **Windows client** (`client/win32/main.cpp`, Win32 GUI, v0.3.0):
+  - Sidebar with painted brand mark, tagline + feature list (account screens);
+    user card (avatar, display name, @username), navigation list with "Soon"
+    items and Sign out button (dashboard).
+  - Owner-drawn buttons with hover, pressed, focus and disabled states:
+    gradient primary buttons, dark bordered secondary buttons, link-style text
+    buttons; busy labels while a request runs.
+  - Rounded input fields with accent focus ring, rounded profile and account
+    cards, circular colour swatches with selection/hover rings.
+  - App icon in title bar and taskbar (`client/win32/app.ico`), dark theme,
+    inline errors, Enter submits, Tab navigation, Esc returns to sign in.
 - **Windows server**: the same backend builds as `v0blox_server.exe` with
   Windows CSPRNG, UTC time, Ctrl+C/close handling.
 - **Build**: CMake with Windows extras, MinGW-w64 toolchain file,
@@ -45,8 +52,9 @@ Single source of truth for the project state. Last updated: **2026-12-31**
 
 ## Partially completed
 
-- Win32 GUI client: compiled and linked as a GUI `.exe`; **not run or viewed on
-  Windows** in the dev VM. First Windows session must verify it.
+- Win32 GUI client: compiled and linked as a GUI `.exe` (v0.3.0 drawing code
+  included); **not run or viewed on Windows** in the dev VM. First Windows
+  session must verify the look and behaviour.
 - Native Windows build with MSVC or MinGW-on-Windows: CMake supports it, not tried.
 - CI workflow: Linux backend job + Windows cross-build job (not yet run on GitHub).
 - Dockerfile for the Linux server: not yet built.
@@ -104,7 +112,8 @@ deployment and monitoring.
 
 ## Key files for the next session
 
-- `client/win32/main.cpp` - Win32 GUI (screens, controls, actions)
+- `client/win32/main.cpp` - Win32 GUI (screens, owner-drawn controls, actions)
+- `client/win32/app.ico`, `scripts/make_icon.py` - app icon and its generator
 - `client/src/api_client.cpp`, `client/src/http_transport.cpp` - client networking
 - `backend/src/app/app.cpp` - route table and request glue
 - `backend/src/auth/auth_service.cpp` - account/session logic

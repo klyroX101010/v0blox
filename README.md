@@ -36,7 +36,7 @@ backend/        C++20 backend server (library + executable + tests)
 client/         C++20 desktop client
   include/        API client (http:// + JSON), platform neutral
   src/            API client implementation (Asio)
-  win32/          Win32 GUI app (main.cpp, app.rc, app.manifest)
+  win32/          Win32 GUI app (main.cpp, app.rc, app.manifest, app.ico)
   tests/          API client integration tests against the real server
 db/migrations/  SQL migrations (embedded into the server at build time)
 scripts/        build helpers (Windows cross build, migration embedding)

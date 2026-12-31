@@ -148,9 +148,10 @@ if(WIN32)
   add_executable(v0blox_client WIN32
     client/win32/main.cpp
     client/win32/app.rc
+    client/win32/app.ico
   )
   target_include_directories(v0blox_client PRIVATE ${V0_ROOT}/client/win32)
-  target_link_libraries(v0blox_client PRIVATE v0blox_client_core user32 gdi32)
+  target_link_libraries(v0blox_client PRIVATE v0blox_client_core user32 gdi32 msimg32)
   target_compile_options(v0blox_client PRIVATE ${V0_WARNING_FLAGS})
   if(MINGW)
     target_link_options(v0blox_client PRIVATE -municode)
